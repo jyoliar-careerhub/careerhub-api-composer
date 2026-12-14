@@ -248,9 +248,10 @@ func TestJobPostingStrict_CatalogEndpoints(t *testing.T) {
 		server, _ := newStrictTestServer(t, f)
 
 		// when
-		doRequest(t, http.MethodGet, server.URL+"/api/companies?keyword="+url.QueryEscape(keyword21), "", nil)
+		resp, body := doRequest(t, http.MethodGet, server.URL+"/api/companies?keyword="+url.QueryEscape(keyword21), "", nil)
 
-		// then — 입구에서 걸러져 업스트림 Companies 가 불리지 않는다
+		// then — 입구에서 걸러져(400) 업스트림 Companies 가 불리지 않는다
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "body: %s", body)
 		assert.Nil(t, f.posting.gotCompanies)
 	})
 
