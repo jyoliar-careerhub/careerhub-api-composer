@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/jae2274/careerhub-api-composer/careerhub/apicomposer/api"
 	postingGrpc "github.com/jyoliar-careerhub/careerhub-posting-service/api/restapi"
@@ -212,5 +213,61 @@ func TestJobPostingStrict_CatalogEndpoints(t *testing.T) {
 		var errResp api.ErrorResponse
 		require.NoError(t, json.Unmarshal(body, &errResp))
 		assert.NotEmpty(t, errResp.Message)
+	})
+
+	// keyword 길이 상한 20글자 — 바이트가 아니라 글자 수 (ops-workflow#186)
+	const keyword21 = "가나다라마바사아자차카타파하거너더러머버서"   // 21글자
+	keyword20 := string([]rune(keyword21)[:20]) // 20글자 · 60바이트
+
+	newCompaniesFakes := func() *fakes {
+		f := newFakes()
+		f.posting.companies = &postingGrpc.CompaniesResponse{Companies: []*postingGrpc.CompanyRes{
+			{DefaultName: keyword21, SiteCompanies: []*postingGrpc.SiteCompanyRes{{Site: "wanted", CompanyId: "c1", CompanyName: keyword21}}},
+		}}
+		return f
+	}
+
+	t.Run("companies — keyword 21글자는 400", func(t *testing.T) {
+		// given — 업스트림이 회사 하나를 돌려주도록 설정돼 있다
+		require.Equal(t, 21, utf8.RuneCountInString(keyword21))
+		server, _ := newStrictTestServer(t, newCompaniesFakes())
+
+		// when
+		resp, body := doRequest(t, http.MethodGet, server.URL+"/api/companies?keyword="+url.QueryEscape(keyword21), "", nil)
+
+		// then — 400 · ErrorResponse 에 메시지가 있다
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode, "body: %s", body)
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(body, &errResp))
+		assert.NotEmpty(t, errResp.Message)
+	})
+
+	t.Run("companies — keyword 21글자는 업스트림을 부르지 않는다", func(t *testing.T) {
+		// given — 업스트림이 회사 하나를 돌려주도록 설정돼 있다
+		f := newCompaniesFakes()
+		server, _ := newStrictTestServer(t, f)
+
+		// when
+		resp, body := doRequest(t, http.MethodGet, server.URL+"/api/companies?keyword="+url.QueryEscape(keyword21), "", nil)
+
+		// then — 입구에서 걸러져(400) 업스트림 Companies 가 불리지 않는다
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "body: %s", body)
+		assert.Nil(t, f.posting.gotCompanies)
+	})
+
+	t.Run("companies — keyword 20글자(한글)는 검색", func(t *testing.T) {
+		// given — 업스트림이 회사 하나를 돌려주도록 설정돼 있고, keyword 는 20글자 · 60바이트다
+		require.Equal(t, 20, utf8.RuneCountInString(keyword20))
+		require.Greater(t, len(keyword20), 20)
+		f := newCompaniesFakes()
+		server, _ := newStrictTestServer(t, f)
+
+		// when
+		resp, body := doRequest(t, http.MethodGet, server.URL+"/api/companies?keyword="+url.QueryEscape(keyword20), "", nil)
+
+		// then — 200 · 업스트림이 그 20글자를 그대로 받았다
+		require.Equal(t, http.StatusOK, resp.StatusCode, "body: %s", body)
+		require.NotNil(t, f.posting.gotCompanies)
+		assert.Equal(t, keyword20, f.posting.gotCompanies.PrefixKeyword)
 	})
 }
