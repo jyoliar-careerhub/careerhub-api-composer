@@ -193,10 +193,11 @@ paths:
         - name: keyword
           in: query
           required: true
-          description: 회사명 prefix 검색어 (비어 있으면 400)
+          description: 회사명 prefix 검색어 (비어 있거나 20글자를 넘으면 400)
           schema:
             type: string
             minLength: 1
+            maxLength: 20
       responses:
         '200':
           description: 회사 목록
